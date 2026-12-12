@@ -68,7 +68,13 @@ class JsonLines(Generic[T]):
                     if self.model in (Transaction, Rule) and "id" not in data:
                         raise ValueError("id 누락")
                     yield self.model(**data)
-                except (TypeError, AttributeError, ValueError, LedgerError) as exc:
+                except (
+                    TypeError,
+                    AttributeError,
+                    ValueError,
+                    LedgerError,
+                    RecursionError,
+                ) as exc:
                     raise LedgerError(
                         f"{self.path.name} {number}행을 읽을 수 없습니다 ({exc}).",
                         "해당 행의 JSON과 필드를 확인하거나 백업을 복원하세요.",

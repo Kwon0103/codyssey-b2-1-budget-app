@@ -67,13 +67,17 @@ class Ledger:
     def change(
         self, item_id: str, changes: dict[str, str | int | list[str]] | None
     ) -> None:
-        current = next(
-            (row for row in self.repo.transactions if row.id == item_id), None
-        )
+        matches = (row for row in self.repo.transactions if row.id == item_id)
+        current = next(matches, None)
         if current is None:
             raise LedgerError(
                 f"없는 데이터입니다 ({item_id}).",
                 "list 또는 search에서 거래 id를 확인하세요.",
+            )
+        if next(matches, None) is not None:
+            raise LedgerError(
+                f"중복된 거래 id입니다 ({item_id}). 변경하지 않았습니다.",
+                "transactions.jsonl에서 중복 항목을 확인하거나 백업을 복원하세요.",
             )
         others = (row for row in self.repo.transactions if row.id != item_id)
         if changes is None:

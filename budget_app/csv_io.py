@@ -15,6 +15,17 @@ COLUMNS = ("date", "type", "category", "amount", "memo", "tags")
 BATCH_SIZE = 2000
 
 
+@contextmanager
+def large_csv_fields() -> Iterator[None]:
+    # Windows의 C long에서도 허용되는 크기로 확장하고 호출자의 설정을 복원한다.
+    previous = csv.field_size_limit()
+    csv.field_size_limit(max(previous, 2**31 - 1))
+    try:
+        yield
+    finally:
+        csv.field_size_limit(previous)
+
+
 def read_csv(path: Path, categories: set[str]) -> Iterator[Transaction]:
     with path.open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file, strict=True)
@@ -65,7 +76,7 @@ def import_csv(repo: Repository, source: Path) -> int:
     categories = {category.name for category in repo.categories}
     rows = read_csv(source, categories)
     count = 0
-    with TemporaryDirectory(dir=repo.directory) as directory:
+    with large_csv_fields(), TemporaryDirectory(dir=repo.directory) as directory:
         runs: dict[int, JsonLines[Transaction]] = {}
         while batch := list(islice(rows, BATCH_SIZE)):
             count += len(batch)

@@ -1,6 +1,8 @@
 import csv
 import io
 import json
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -166,6 +168,46 @@ class CliTests(unittest.TestCase):
             self.cli("update", "--id", item, *options.split(), error=True)
         self.assertEqual(before, self.transactions.read_bytes())
 
+    def test_duplicate_id_cannot_modify_or_delete_either_row(self):
+        item = self.add()
+        duplicate = json.loads(self.transactions.read_text(encoding="utf-8"))
+        duplicate["amount"] = 42
+        with self.transactions.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(duplicate) + "\n")
+        original = self.transactions.read_bytes()
+        for args in (("update", "--amount", "5"), ("delete",)):
+            with self.subTest(args=args):
+                message = self.cli(*args, "--id", item, error=True)
+                self.assertIn("중복", message)
+                self.assertEqual(self.transactions.read_bytes(), original)
+
+    def test_deep_json_includes_filename_and_hint(self):
+        self.cli("list")
+        self.transactions.write_text("[" * 1500 + "]" * 1500, encoding="utf-8")
+        self.assertIn("transactions.jsonl 1행", self.cli("list", error=True))
+
+    def test_legacy_pipe_can_report_success_for_unicode_category(self):
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "budget_app",
+                "--data-dir",
+                str(self.data),
+                "category",
+                "add",
+                "--name",
+                "🍎",
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            env=dict(os.environ, PYTHONIOENCODING="cp949"),
+            capture_output=True,
+            timeout=15,
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertIn("저장 완료", process.stdout.decode("cp949"))
+        self.assertIn("🍎", self.cli("category", "list"))
+
     def test_summary_budget_and_top(self):
         self.add(category="salary", amount=50000, kind="income")
         self.add()
@@ -228,6 +270,19 @@ class CliTests(unittest.TestCase):
         self.assertIn(
             "0건", self.cli("export", "--month", "2024-02", "--out", self.csv)
         )
+
+    def test_large_csv_field_roundtrip_restores_limit(self):
+        memo = "한" * 131073
+        previous = csv.field_size_limit()
+        self.add(memo=memo)
+        self.cli("export", "--month", "2024-01", "--out", self.csv)
+        self.data = self.folder / "복사본"
+        self.cli("import", "--from", self.csv)
+        self.assertIn(memo, self.cli("list"))
+        self.assertEqual(csv.field_size_limit(), previous)
+        self.csv.write_text("bad header", encoding="utf-8")
+        self.cli("import", "--from", self.csv, error=True)
+        self.assertEqual(csv.field_size_limit(), previous)
 
     @patch("budget_app.csv_io.BATCH_SIZE", 2)
     def test_csv_many_batches_and_invalid_last_row(self):
